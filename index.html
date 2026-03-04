@@ -1,0 +1,925 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Underground Cave Generator</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Press+Start+2P&family=Share+Tech+Mono&display=swap');
+  :root {
+    --bg:#040810;--panel:#080F1A;--border:#0D2A3A;
+    --accent:#00CCDD;--accent2:#FF6600;--text:#A0C8D8;--text-dim:#3A5A6A;
+  }
+  *{box-sizing:border-box;margin:0;padding:0;}
+  body{background:var(--bg);color:var(--text);font-family:'Share Tech Mono',monospace;
+    min-height:100vh;display:flex;flex-direction:column;align-items:center;
+    padding:20px 16px 40px;overflow-x:hidden;}
+  body::before{content:'';position:fixed;inset:0;
+    background:radial-gradient(ellipse at 50% 0%,#001830 0%,transparent 60%);
+    pointer-events:none;z-index:0;}
+  .container{position:relative;z-index:1;width:100%;max-width:820px;}
+  header{text-align:center;margin-bottom:20px;}
+  h1{font-family:'Press Start 2P',monospace;font-size:clamp(9px,2.2vw,15px);
+    background:linear-gradient(90deg,#00CCDD,#7090C0,#FF6600,#FFD700,#00CCDD);
+    background-size:300%;-webkit-background-clip:text;-webkit-text-fill-color:transparent;
+    animation:shimmer 4s linear infinite;line-height:1.7;margin-bottom:6px;}
+  @keyframes shimmer{to{background-position:300% center;}}
+  .subtitle{font-size:10px;color:var(--text-dim);letter-spacing:2px;text-transform:uppercase;}
+  .controls{background:var(--panel);border:1px solid var(--border);border-radius:4px;
+    padding:14px 16px;margin-bottom:14px;display:flex;flex-wrap:wrap;gap:12px;align-items:center;}
+  .ctrl-group{display:flex;flex-direction:column;gap:4px;}
+  label{font-size:9px;color:var(--text-dim);text-transform:uppercase;letter-spacing:1px;}
+  select,input[type=range]{background:#0A1520;border:1px solid var(--border);color:var(--accent);
+    font-family:'Share Tech Mono',monospace;font-size:11px;padding:4px 8px;border-radius:2px;cursor:pointer;}
+  select:focus,input:focus{outline:1px solid var(--accent);}
+  input[type=range]{width:90px;accent-color:var(--accent);padding:0;height:20px;}
+  .btn{font-family:'Press Start 2P',monospace;font-size:9px;padding:8px 12px;border:none;
+    border-radius:2px;cursor:pointer;transition:all .1s;letter-spacing:.5px;}
+  .btn-primary{background:linear-gradient(135deg,#FF6600,#CC4400);color:#fff;
+    box-shadow:0 2px 0 #881100,0 4px 8px rgba(255,102,0,.3);}
+  .btn-primary:hover{transform:translateY(-1px);box-shadow:0 3px 0 #881100,0 6px 12px rgba(255,102,0,.4);}
+  .btn-primary:active{transform:translateY(1px);box-shadow:0 1px 0 #881100;}
+  .btn-secondary{background:linear-gradient(135deg,#0D2A3A,#081520);color:var(--accent);
+    border:1px solid var(--accent);box-shadow:0 0 8px rgba(0,204,221,.2);}
+  .btn-secondary:hover{background:rgba(0,204,221,.1);box-shadow:0 0 12px rgba(0,204,221,.4);}
+  .btn-secondary.active{background:rgba(0,204,221,.15);color:#fff;}
+  .canvas-wrap{position:relative;background:#020508;border:1px solid var(--border);
+    border-radius:4px;overflow:hidden;margin-bottom:14px;
+    display:flex;justify-content:center;align-items:center;min-height:200px;}
+  #mainCanvas,#scrollCanvas{image-rendering:pixelated;image-rendering:crisp-edges;display:block;}
+  #scrollCanvas{display:none;}
+  .status-bar{display:flex;justify-content:space-between;align-items:center;
+    font-size:10px;color:var(--text-dim);margin-bottom:10px;padding:0 4px;}
+  .status-dot{display:inline-block;width:6px;height:6px;border-radius:50%;
+    background:var(--text-dim);margin-right:6px;transition:background .3s;}
+  .status-dot.active{background:#4FCF30;box-shadow:0 0 6px #4FCF30;}
+  .legend{background:var(--panel);border:1px solid var(--border);border-radius:4px;padding:12px 16px;}
+  .legend-title{font-family:'Press Start 2P',monospace;font-size:8px;color:var(--accent);
+    margin-bottom:10px;letter-spacing:1px;}
+  .legend-grid{display:flex;flex-wrap:wrap;gap:6px;}
+  .legend-item{display:flex;align-items:center;gap:6px;font-size:9px;color:var(--text);
+    background:#0A1520;border:1px solid var(--border);border-radius:2px;padding:3px 6px;}
+  .legend-swatch{image-rendering:pixelated;width:32px;height:32px;border:1px solid #1A3040;}
+  .progress-bar{position:absolute;bottom:0;left:0;height:2px;
+    background:linear-gradient(90deg,var(--accent),var(--accent2));transition:width .1s;width:0%;}
+  .spv{font-size:11px;color:var(--accent);min-width:16px;text-align:center;}
+</style>
+</head>
+<body>
+<div class="container">
+  <header>
+    <h1>◆ UNDERGROUND WORLD GENERATOR ◆</h1>
+    <div class="subtitle">Super Mario Cave · HD Pixel Art · 64px Native Tiles · Edge Signature System</div>
+  </header>
+  <div class="controls">
+    <div class="ctrl-group">
+      <label>Grid Size</label>
+      <select id="gridSel">
+        <option value="6">6 × 6</option>
+        <option value="8" selected>8 × 8</option>
+        <option value="12">12 × 12</option>
+        <option value="18">18 × 18</option>
+        <option value="24">24 × 24</option>
+      </select>
+    </div>
+    <div class="ctrl-group">
+      <label>Reveal Speed</label>
+      <div style="display:flex;align-items:center;gap:6px">
+        <input type="range" id="speedSlider" min="1" max="10" value="5">
+        <span class="spv" id="speedVal">5</span>
+      </div>
+    </div>
+    <div class="ctrl-group">
+      <label>Scroll Speed</label>
+      <div style="display:flex;align-items:center;gap:6px">
+        <input type="range" id="scrollSpeed" min="1" max="10" value="3">
+        <span class="spv" id="scrollVal">3</span>
+      </div>
+    </div>
+    <button class="btn btn-primary" id="genBtn">⟳ GENERATE</button>
+    <button class="btn btn-secondary" id="scrollBtn">▶ SCROLL</button>
+    <button class="btn btn-secondary" id="gridBtn">⊞ GRID</button>
+  </div>
+  <div class="canvas-wrap" id="canvasWrap">
+    <canvas id="mainCanvas"></canvas>
+    <canvas id="scrollCanvas"></canvas>
+    <div class="progress-bar" id="progressBar"></div>
+  </div>
+  <div class="status-bar">
+    <div><span class="status-dot" id="statusDot"></span><span id="statusText">Ready</span></div>
+    <div id="statsText"></div>
+  </div>
+  <div class="legend">
+    <div class="legend-title">▸ TILE LEGEND</div>
+    <div class="legend-grid" id="legendGrid"></div>
+  </div>
+</div>
+<script>
+// ═══════════════════════════════════════════════════════════════════
+// TILE SIZE = 64×64 pixels (native HD)
+// Each "logical pixel" from the 16×16 spec = 4×4 canvas pixels (P=4)
+// This means tiles are drawn with 4× the density for crisp HD look
+// ═══════════════════════════════════════════════════════════════════
+const T = 64;  // tile canvas size in actual pixels
+const P = 4;   // size of one "logical pixel" (64/16)
+
+// ─── COLOR PALETTE ───────────────────────────────────────────────
+const C = {
+  deepnavy:'#0B0C2A',   indigo:'#1A1A4E',      darkindigo:'#141432',
+  charcoal:'#1E1E2E',   darkgrey:'#2E2E3E',     midgrey:'#3E3E5E',
+  lightgrey:'#6E6E8E',  crystalblue:'#7090C0',  navy:'#0D1B5E',
+  darkblue:'#0A1040',   cyan:'#00CCDD',          orange:'#FF6600',
+  brightorange:'#FF8800',red:'#CC2200',          tan:'#D2A679',
+  brown:'#8B5E3C',      darkbrown:'#5C3317',     green:'#3A9E1E',
+  brightgreen:'#4FCF30',darkgreen:'#1E6E0A',     grasslight:'#72D430',
+  gold:'#FFD700',       goldark:'#CC9900',        white:'#FFFFFF',
+  offwhite:'#EEEEFF',   yellow:'#FFEE44',         limegreen:'#AAFF44',
+  black:'#000000',      crystallt:'#90B0D0',      mossdark:'#446600',
+  brickred:'#C84B11',   brickgrout:'#5C2800',     paleYellow:'#FFF8B0',
+  moonglow:'#998800',   dirtmid:'#7A4E2A',        rockhi:'#4E4E6E',
+  lavaglow:'#FF4400',   waterlit:'#44EEFF',       grasshi:'#8FFF44',
+  rootbrown:'#4A2810',  stonebrick:'#5A5A7A',     stonegrout:'#28283A',
+  gemtip:'#DDEEFF',     coinrim:'#FFAA00',        mosslit:'#CCFF66',
+  mushwhite:'#FFE8E8',  paleblue:'#C0D8F0',       brickhi:'#E06030',
+};
+
+// ─── EDGE SIGNATURES (16 logical px → 16 bands of P=4 canvas px) ─
+const EDGE = {
+  GRASS:   [C.darkgreen,C.darkgreen,C.green,C.green,C.brightgreen,C.green,C.darkgreen,C.brightgreen,
+            C.brightgreen,C.green,C.darkgreen,C.green,C.brightgreen,C.darkgreen,C.green,C.darkgreen],
+  DIRT:    [C.tan,C.brown,C.tan,C.darkbrown,C.tan,C.brown,C.darkbrown,C.tan,
+            C.brown,C.tan,C.darkbrown,C.tan,C.tan,C.brown,C.tan,C.darkbrown],
+  ROCK:    [C.charcoal,C.charcoal,C.darkgrey,C.charcoal,C.midgrey,C.charcoal,C.charcoal,C.darkgrey,
+            C.midgrey,C.charcoal,C.darkgrey,C.charcoal,C.charcoal,C.midgrey,C.charcoal,C.darkgrey],
+  LAVA:    [C.orange,C.red,C.orange,C.brightorange,C.red,C.orange,C.red,C.orange,
+            C.brightorange,C.orange,C.red,C.brightorange,C.orange,C.red,C.orange,C.red],
+  WATER:   [C.navy,C.cyan,C.navy,C.navy,C.cyan,C.navy,C.darkblue,C.navy,
+            C.cyan,C.navy,C.navy,C.cyan,C.darkblue,C.navy,C.cyan,C.navy],
+  SKY_LOW: [C.indigo,C.indigo,C.darkindigo,C.indigo,C.indigo,C.darkindigo,C.indigo,C.indigo,
+            C.darkindigo,C.indigo,C.indigo,C.darkindigo,C.indigo,C.indigo,C.darkindigo,C.indigo],
+  SKY_HIGH:[C.deepnavy,C.deepnavy,C.deepnavy,C.deepnavy,C.deepnavy,C.deepnavy,C.deepnavy,C.deepnavy,
+            C.deepnavy,C.deepnavy,C.deepnavy,C.deepnavy,C.deepnavy,C.deepnavy,C.deepnavy,C.deepnavy],
+};
+
+// ─── CORE DRAWING PRIMITIVES ──────────────────────────────────────
+const makeTile = () => { const c=document.createElement('canvas'); c.width=c.height=T; return c; };
+
+// Draw at logical pixel coords (0-15 grid)
+const lp = (ctx,lx,ly,col) => { if(lx<0||lx>15||ly<0||ly>15)return; ctx.fillStyle=col; ctx.fillRect(lx*P,ly*P,P,P); };
+
+// Draw at logical coords with explicit size in logical pixels
+const lr = (ctx,lx,ly,lw,lh,col) => { ctx.fillStyle=col; ctx.fillRect(lx*P,ly*P,lw*P,lh*P); };
+
+// Draw at actual canvas pixel coords (sub-logical precision)
+const sp = (ctx,cx,cy,w,h,col) => { ctx.fillStyle=col; ctx.fillRect(cx,cy,w,h); };
+
+// Linear gradient fill (Y axis) in logical coords
+const lgY = (ctx,lx,ly1,ly2,lw,c1,c2) => {
+  const g = ctx.createLinearGradient(lx*P, ly1*P, lx*P, (ly2+1)*P);
+  g.addColorStop(0,c1); g.addColorStop(1,c2);
+  ctx.fillStyle=g; ctx.fillRect(lx*P, ly1*P, lw*P, (ly2-ly1+1)*P);
+};
+
+// Apply edge signatures
+const applyTE = (ctx,sig) => { for(let i=0;i<16;i++){ctx.fillStyle=sig[i];ctx.fillRect(i*P,0,P,P);} };
+const applyBE = (ctx,sig) => { for(let i=0;i<16;i++){ctx.fillStyle=sig[i];ctx.fillRect(i*P,T-P,P,P);} };
+const applyLE = (ctx,sig) => { for(let i=0;i<16;i++){ctx.fillStyle=sig[i];ctx.fillRect(0,i*P,P,P);} };
+const applyRE = (ctx,sig) => { for(let i=0;i<16;i++){ctx.fillStyle=sig[i];ctx.fillRect(T-P,i*P,P,P);} };
+const allRock = ctx => { applyTE(ctx,EDGE.ROCK);applyBE(ctx,EDGE.ROCK);applyLE(ctx,EDGE.ROCK);applyRE(ctx,EDGE.ROCK); };
+const allSky  = ctx => { applyTE(ctx,EDGE.SKY_HIGH);applyBE(ctx,EDGE.SKY_HIGH);applyLE(ctx,EDGE.SKY_HIGH);applyRE(ctx,EDGE.SKY_HIGH); };
+
+// ─── SHARED BODY PAINTERS ────────────────────────────────────────
+function paintDirt(ctx) {
+  lgY(ctx,0,0,1,16,C.brightgreen,C.darkgreen);
+  lgY(ctx,0,2,3,16,C.darkgreen,C.dirtmid);
+  lgY(ctx,0,4,12,16,C.brown,C.darkbrown);
+  lgY(ctx,0,13,15,16,C.darkbrown,C.rootbrown);
+  // Rich noise texture — pebbles, colour variation
+  [[1,5,C.darkbrown],[4,7,C.dirtmid],[7,6,C.darkbrown],[10,8,C.tan],[13,5,C.dirtmid],
+   [2,10,C.tan],[6,11,C.darkbrown],[9,9,C.dirtmid],[12,10,C.darkbrown],[3,13,C.tan],
+   [8,12,C.dirtmid],[14,11,C.darkbrown],[5,14,C.tan],[11,13,C.rootbrown],[0,8,C.darkbrown],
+   [15,6,C.tan],[7,15,C.darkbrown],[3,6,C.dirtmid],[13,13,C.darkbrown]].forEach(([x,y,c])=>lp(ctx,x,y,c));
+  // Sub-pixel strata lines for depth
+  for(let x=0;x<16;x++) {
+    if(x%3!==2) sp(ctx,x*P,7*P,P,1,C.darkbrown);
+    if(x%4!==1) sp(ctx,x*P,11*P,P,1,C.rootbrown);
+  }
+  // Micro pebbles (sub-pixel round dots)
+  [[5,9],[10,12],[2,13],[14,8]].forEach(([lx,ly])=>{
+    sp(ctx,lx*P+1,ly*P+1,P-2,P-2,C.midgrey);
+    sp(ctx,lx*P+1,ly*P,P-2,1,C.lightgrey+'88');
+  });
+}
+
+function paintRock(ctx) {
+  lgY(ctx,0,0,15,16,C.charcoal,C.darkgrey);
+  // Vein network
+  [[2,2,C.darkgrey],[5,4,C.midgrey],[8,3,C.darkgrey],[11,5,C.midgrey],[14,2,C.darkgrey],
+   [3,8,C.midgrey],[6,10,C.darkgrey],[10,9,C.midgrey],[13,11,C.darkgrey],[1,12,C.midgrey],
+   [7,13,C.darkgrey],[15,7,C.midgrey],[4,6,C.rockhi],[9,7,C.rockhi],[12,13,C.rockhi],
+   [0,4,C.darkgrey],[15,14,C.midgrey],[8,7,C.rockhi]].forEach(([x,y,c])=>lp(ctx,x,y,c));
+  // Sub-pixel crack seams
+  [[2,12,P*3],[7,4,P*4],[11,8,P*2]].forEach(([lx,ly,len])=>sp(ctx,lx*P,ly*P,len,1,C.darkgrey));
+  [[4,14,P*2],[13,3,P*3]].forEach(([lx,ly,len])=>sp(ctx,lx*P,(ly*P)+2,len,1,C.midgrey+'88'));
+}
+
+// Draw a crystal needle: tip at (lx,ly), grows downward for h logical px
+function crystal(ctx,lx,ly,h,col,tip) {
+  for(let i=0;i<h;i++) {
+    const wide = i<2 ? 2 : 1;
+    lr(ctx, lx, ly+i, wide, 1, i===0?tip:col);
+    sp(ctx, lx*P, (ly+i)*P, 1, P, tip+'88');
+  }
+  sp(ctx, lx*P, (ly+h-1)*P, P*2, 2, col+'66');
+}
+
+// Draw a pixel-art star at logical coords
+function star(ctx,lx,ly,bright) {
+  sp(ctx, lx*P+1, ly*P+1, P-2, P-2, bright ? C.white : C.offwhite);
+  if(bright) {
+    sp(ctx, lx*P, ly*P+1, P, P-2, C.offwhite+'66');
+    sp(ctx, lx*P+1, ly*P, P-2, P, C.offwhite+'66');
+  }
+}
+
+function paintSkyBase(ctx) {
+  lgY(ctx,0,0,15,16,C.deepnavy,C.indigo);
+  // Subtle nebula wisps
+  sp(ctx,0,0,T,20,C.navy+'18');
+  sp(ctx,8,22,44,16,C.indigo+'22');
+  sp(ctx,0,40,30,12,C.indigo+'18');
+}
+
+// ═══════════════════════════════════════════════════════════════════
+// GROUND TILES G1–G5
+// ═══════════════════════════════════════════════════════════════════
+function makeG1() {
+  const c=makeTile(),ctx=c.getContext('2d');
+  paintDirt(ctx);
+  // Lush grass top — individual pixel-art blades
+  [[0,1,C.darkgreen],[1,0,C.grasshi],[2,1,C.brightgreen],[3,0,C.brightgreen],[4,1,C.grasshi],
+   [5,0,C.brightgreen],[6,1,C.darkgreen],[7,0,C.grasshi],[8,1,C.brightgreen],[9,0,C.brightgreen],
+   [10,1,C.grasshi],[11,0,C.brightgreen],[12,1,C.darkgreen],[13,0,C.grasshi],[14,1,C.brightgreen],[15,0,C.brightgreen]]
+    .forEach(([x,y,col])=>lp(ctx,x,y,col));
+  // Sub-pixel blade highlights
+  [1,4,7,10,13].forEach(x=>sp(ctx,x*P+1,0,1,P,C.white+'44'));
+  // Winding root strands
+  let rx=3,ry=5; [[1,1],[0,1],[1,1],[1,1],[-1,1],[0,1],[1,1],[0,1],[1,1]].forEach(([dx,dy])=>{rx=Math.max(0,Math.min(15,rx+dx));ry+=dy;lp(ctx,rx,ry,C.rootbrown);});
+  let rx2=11,ry2=4; [[-1,1],[0,1],[-1,1],[0,1],[-1,1],[1,1],[0,1],[-1,1],[0,1],[1,1]].forEach(([dx,dy])=>{rx2=Math.max(0,Math.min(15,rx2+dx));ry2+=dy;lp(ctx,rx2,ry2,C.rootbrown);});
+  // Pebbles
+  lr(ctx,5,11,2,1,C.darkgrey); lp(ctx,6,11,C.midgrey);
+  lr(ctx,12,9,2,1,C.midgrey);  lp(ctx,13,9,C.lightgrey);
+  applyTE(ctx,EDGE.GRASS); applyBE(ctx,EDGE.DIRT); return c;
+}
+
+function makeG2() {
+  const c=makeTile(),ctx=c.getContext('2d');
+  paintDirt(ctx);
+  // Grass with fewer blades (mushroom dominates)
+  [[0,1,C.darkgreen],[3,0,C.brightgreen],[4,1,C.grasshi],[13,0,C.brightgreen],[14,1,C.grasshi],[15,0,C.darkgreen]]
+    .forEach(([x,y,col])=>lp(ctx,x,y,col));
+  // Mushroom cap — arched from col3 to col12, peak at row2
+  for(let lx=3;lx<=12;lx++){
+    const arch=Math.round(2.8*Math.sin(Math.PI*(lx-3)/9));
+    for(let ly=2-arch;ly<=7;ly++) lp(ctx,lx,ly,C.red);
+  }
+  // Cap highlight band (top rim)
+  for(let lx=4;lx<=11;lx++) {lp(ctx,lx,2,C.mushwhite); sp(ctx,lx*P,2*P,P,1,C.white+'88');}
+  // White spots with sub-pixel detail
+  [[5,3],[5,4],[6,3],[9,4],[10,4],[11,3]].forEach(([x,y])=>lp(ctx,x,y,C.white));
+  sp(ctx,5*P+1,3*P+1,P-2,P-2,C.white+'CC'); sp(ctx,9*P+1,4*P+1,P-2,P-2,C.white+'CC');
+  // Gill underside
+  for(let lx=4;lx<=11;lx++) lp(ctx,lx,8,C.mushwhite);
+  [4,6,8,10].forEach(x=>sp(ctx,x*P,8*P,P,P/2,C.darkbrown+'44'));
+  // Stem with gradient
+  lgY(ctx,7,8,13,2,C.tan,C.darkbrown); sp(ctx,7*P,8*P,1,P*6,C.white+'66');
+  // Root
+  for(let ly=14;ly<16;ly++){lp(ctx,7,ly,C.rootbrown);lp(ctx,8,ly,C.rootbrown);}
+  applyTE(ctx,EDGE.GRASS); applyBE(ctx,EDGE.DIRT); return c;
+}
+
+function makeG3() {
+  const c=makeTile(),ctx=c.getContext('2d');
+  lgY(ctx,0,0,1,16,C.brightgreen,C.darkgreen);
+  // Stone base
+  lr(ctx,0,2,16,14,C.stonebrick);
+  // 4 rows of staggered bricks (each brick 5 wide, 3 tall with 1px grout)
+  for(let row=0;row<5;row++) {
+    const oy=2+row*3, off=(row%2)*4;
+    // Horizontal grout
+    for(let x=0;x<16;x++) lp(ctx,x,oy,C.stonegrout);
+    for(let b=0;b<4;b++) {
+      const bx=(b*5+off)%16;
+      // Vertical grout
+      for(let dy=1;dy<3;dy++) lp(ctx,bx,oy+dy,C.stonegrout);
+      // Brick face gradient
+      for(let dx=1;dx<=4;dx++) {
+        lp(ctx,(bx+dx)%16,oy+1,C.midgrey);
+        lp(ctx,(bx+dx)%16,oy+2,C.stonebrick);
+      }
+      // Highlight top-left, shadow bottom-right
+      sp(ctx,((bx+1)%16)*P,( oy+1)*P,P,1,C.lightgrey+'AA');
+      sp(ctx,((bx+4)%16)*P,(oy+2)*P+P-1,P,1,C.charcoal+'88');
+    }
+  }
+  // Grass blades
+  [[1,0,C.grasshi],[4,1,C.brightgreen],[7,0,C.brightgreen],[9,1,C.grasshi],[12,0,C.brightgreen],[15,1,C.grasshi]]
+    .forEach(([x,y,col])=>lp(ctx,x,y,col));
+  applyTE(ctx,EDGE.GRASS); applyBE(ctx,EDGE.DIRT); return c;
+}
+
+function makeG4() {
+  const c=makeTile(),ctx=c.getContext('2d');
+  paintDirt(ctx);
+  [[0,1,C.darkgreen],[3,0,C.brightgreen],[5,1,C.grasshi],[9,0,C.brightgreen],[11,1,C.grasshi],[15,0,C.brightgreen]]
+    .forEach(([x,y,col])=>lp(ctx,x,y,col));
+  // Three complex root tangles
+  const rootPaths = [
+    {sx:2,sy:4,moves:[1,1,0,1,1,1,-1,1,0,1,1,1,0,1,1,1,-1,1]},
+    {sx:8,sy:3,moves:[0,1,1,1,0,1,-1,1,0,1,1,1,0,1,-1,1,0,1]},
+    {sx:13,sy:5,moves:[-1,1,-1,1,0,1,-1,1,0,1,1,1,-1,1,0,1,-1,1]},
+  ];
+  for(const {sx,sy,moves} of rootPaths){
+    let x=sx,y=sy;
+    for(let i=0;i<moves.length-1;i+=2){
+      x=Math.max(0,Math.min(15,x+moves[i])); y+=moves[i+1]; if(y>15) break;
+      lp(ctx,x,y,C.rootbrown);
+      sp(ctx,x*P+1,y*P+1,P-2,P-2,C.darkbrown+'CC'); // inner darker tone
+    }
+  }
+  // Pebble cluster group
+  lr(ctx,3,12,2,2,C.darkgrey); lp(ctx,4,12,C.midgrey); sp(ctx,4*P,12*P,P,1,C.lightgrey+'66');
+  lr(ctx,11,10,2,2,C.midgrey); lp(ctx,12,11,C.lightgrey);
+  // Tiny broken pot shard (artistic detail)
+  lp(ctx,8,8,C.tan); lp(ctx,9,9,C.tan); lp(ctx,8,9,C.darkbrown);
+  applyTE(ctx,EDGE.GRASS); applyBE(ctx,EDGE.DIRT); return c;
+}
+
+function makeG5() {
+  const c=makeTile(),ctx=c.getContext('2d');
+  paintDirt(ctx);
+  [[0,0,C.darkgreen],[2,1,C.brightgreen],[7,0,C.grasshi],[8,1,C.brightgreen],[13,0,C.brightgreen],[15,1,C.grasshi]]
+    .forEach(([x,y,col])=>lp(ctx,x,y,col));
+  // White daisy at col 3
+  lp(ctx,3,4,C.darkgreen); lp(ctx,3,3,C.green); lp(ctx,3,2,C.green);
+  // Petals
+  [[2,1,C.white],[3,1,C.yellow],[4,1,C.white],[2,2,C.white],[4,2,C.white]].forEach(([x,y,col])=>lp(ctx,x,y,col));
+  sp(ctx,3*P,1*P,P,P,C.yellow); // centre stamen
+  sp(ctx,3*P+1,1*P+1,P-2,P-2,C.white+'CC');
+  // Red poppy at col 11
+  lp(ctx,10,4,C.darkgreen); lp(ctx,10,3,C.green); lp(ctx,10,2,C.green);
+  [[9,1,C.red],[10,1,C.red],[11,1,C.red],[9,2,C.red],[11,2,C.red]].forEach(([x,y,col])=>lp(ctx,x,y,col));
+  lp(ctx,10,2,C.yellow); // stamen
+  sp(ctx,10*P+1,2*P+1,P-2,P-2,C.white+'99');
+  // Small blue sprout col 7
+  lp(ctx,7,3,C.darkgreen); lp(ctx,7,2,C.brightgreen); lp(ctx,6,2,C.green); lp(ctx,8,2,C.green);
+  applyTE(ctx,EDGE.GRASS); applyBE(ctx,EDGE.DIRT); return c;
+}
+
+// ═══════════════════════════════════════════════════════════════════
+// CAVE TILES C1–C10
+// ═══════════════════════════════════════════════════════════════════
+function makeC1() {
+  const c=makeTile(),ctx=c.getContext('2d');
+  paintRock(ctx);
+  // Crystal cluster upper-left
+  crystal(ctx,3,2,7,C.crystalblue,C.gemtip);
+  crystal(ctx,5,3,6,C.crystallt,C.gemtip);
+  crystal(ctx,4,4,4,C.crystalblue,C.offwhite);
+  sp(ctx,3*P,9*P,3*P,2,C.crystalblue+'44');
+  // Crystal cluster lower-right
+  crystal(ctx,10,7,6,C.crystalblue,C.gemtip);
+  crystal(ctx,12,8,5,C.crystallt,C.gemtip);
+  crystal(ctx,11,9,4,C.crystalblue,C.offwhite);
+  sp(ctx,10*P,13*P,3*P,2,C.crystalblue+'44');
+  // Ambient glow overlay
+  sp(ctx,2*P,1*P,5*P,9*P,C.crystalblue+'0A');
+  sp(ctx,9*P,6*P,5*P,8*P,C.crystalblue+'0A');
+  allRock(ctx); return c;
+}
+
+function makeC2() {
+  const c=makeTile(),ctx=c.getContext('2d');
+  paintRock(ctx);
+  // Main stalactite — large, centered
+  const tip=10;
+  for(let ly=1;ly<tip;ly++){
+    const half=Math.max(0, Math.round((tip-ly)*2.0/tip));
+    for(let lx=8-half;lx<=8+half;lx++){
+      const shade=ly<3?C.darkgrey:ly<6?C.crystalblue:ly<9?C.crystallt:C.gemtip;
+      lp(ctx,lx,ly,shade);
+    }
+    // Highlight left face
+    sp(ctx,(8-Math.round((tip-ly)*2.0/tip))*P, ly*P, 1, P, C.offwhite+'77');
+    // Shadow right face
+    sp(ctx,(8+Math.round((tip-ly)*2.0/tip))*P+P-1, ly*P, 1, P, C.charcoal+'88');
+  }
+  lp(ctx,8,tip,C.gemtip);
+  // Water drip
+  sp(ctx,8*P+1,(tip+1)*P,2,P,C.cyan+'AA'); sp(ctx,8*P+1,(tip+2)*P,1,P,C.cyan+'55');
+  // Secondary smaller stalactite left
+  for(let ly=1;ly<6;ly++){const h=Math.max(0,3-ly);for(let lx=3-h;lx<=3+h;lx++)lp(ctx,lx,ly,ly<2?C.darkgrey:ly<4?C.crystalblue:C.crystallt);}
+  // Tertiary right
+  for(let ly=1;ly<5;ly++){const h=Math.max(0,2-ly);for(let lx=13-h;lx<=13+h;lx++)lp(ctx,lx,ly,ly<2?C.darkgrey:C.crystalblue);}
+  allRock(ctx); return c;
+}
+
+function makeC3() {
+  const c=makeTile(),ctx=c.getContext('2d');
+  paintRock(ctx);
+  // Main stalagmite — rising from bottom center
+  const tip=5;
+  for(let ly=tip;ly<15;ly++){
+    const half=Math.max(0, Math.round((ly-tip)*2.2/(14-tip)));
+    for(let lx=8-half;lx<=8+half;lx++){
+      const shade=ly>12?C.darkgrey:ly>9?C.crystalblue:ly>7?C.crystallt:C.gemtip;
+      lp(ctx,lx,ly,shade);
+    }
+    sp(ctx,(8-Math.round((ly-tip)*2.2/(14-tip)))*P, ly*P, 1, P, C.offwhite+'66');
+  }
+  lp(ctx,8,tip,C.gemtip);
+  // Secondary stalagmite right
+  for(let ly=9;ly<15;ly++){const h=Math.max(0,Math.round((ly-9)*1.5/5));for(let lx=12-h;lx<=12+h;lx++)lp(ctx,lx,ly,ly>12?C.darkgrey:C.crystalblue);}
+  // Crystal cluster top area
+  crystal(ctx,2,1,7,C.crystalblue,C.gemtip);
+  crystal(ctx,4,2,5,C.crystallt,C.offwhite);
+  crystal(ctx,13,3,5,C.crystalblue,C.gemtip);
+  allRock(ctx); return c;
+}
+
+function makeC4() {
+  const c=makeTile(),ctx=c.getContext('2d');
+  paintRock(ctx);
+  // Stalactite from top (left-center)
+  const tipS=9;
+  for(let ly=1;ly<tipS;ly++){
+    const h=Math.max(0,Math.round((tipS-ly)*1.8/tipS));
+    for(let lx=4-h;lx<=4+h;lx++) lp(ctx,lx,ly,ly<3?C.darkgrey:ly<7?C.crystalblue:C.crystallt);
+    sp(ctx,(4-Math.round((tipS-ly)*1.8/tipS))*P,ly*P,1,P,C.offwhite+'66');
+  }
+  lp(ctx,4,tipS,C.gemtip);
+  // Stalagmite from bottom (right-center)
+  const tipSt=6;
+  for(let ly=tipSt;ly<15;ly++){
+    const h=Math.max(0,Math.round((ly-tipSt)*1.8/(14-tipSt)));
+    for(let lx=12-h;lx<=12+h;lx++) lp(ctx,lx,ly,ly>12?C.darkgrey:ly>9?C.crystalblue:C.crystallt);
+  }
+  lp(ctx,12,tipSt,C.gemtip);
+  // Glowing gap between near-tips — energy arc
+  [[7,9,C.yellow],[8,8,C.yellow],[7,8,C.limegreen],[8,9,C.limegreen]].forEach(([x,y,col])=>lp(ctx,x,y,col));
+  sp(ctx,5*P,7*P,6*P,4*P,C.yellow+'18'); // glow area
+  sp(ctx,7*P,8*P,2*P,2*P,C.white+'33');
+  allRock(ctx); return c;
+}
+
+function makeC5() {
+  const c=makeTile(),ctx=c.getContext('2d');
+  paintRock(ctx);
+  // Lava glow ambience on rock above
+  lgY(ctx,0,9,11,16,C.charcoal,C.lavaglow+'55');
+  // Lava rows with rich detail
+  for(let lx=0;lx<16;lx++){
+    lp(ctx,lx,12,lx%4===0?C.yellow:lx%3===0?C.brightorange:C.orange);
+    lp(ctx,lx,13,lx%2===0?C.orange:C.red);
+    lp(ctx,lx,14,lx%3===0?C.red:C.darkbrown);
+  }
+  // Lava highlights & bubbles
+  sp(ctx,4*P,12*P,P,P,C.yellow); sp(ctx,4*P+1,12*P+1,2,2,C.white+'CC');
+  sp(ctx,9*P,12*P,P,P,C.brightorange);
+  sp(ctx,13*P,13*P,P,P,C.yellow);
+  // Rising bubble columns (sub-pixel)
+  sp(ctx,6*P+1,10*P+2,2,P,C.orange+'99');sp(ctx,6*P+1,9*P+2,1,P,C.orange+'55');
+  sp(ctx,11*P+1,11*P,2,P,C.brightorange+'77');
+  // Lava surface wave subpixel highlights
+  for(let lx=0;lx<16;lx+=3) sp(ctx,lx*P,12*P,2,1,C.white+'44');
+  applyTE(ctx,EDGE.ROCK); applyLE(ctx,EDGE.ROCK); applyRE(ctx,EDGE.ROCK); applyBE(ctx,EDGE.LAVA);
+  return c;
+}
+
+function makeC6() {
+  const c=makeTile(),ctx=c.getContext('2d');
+  paintRock(ctx);
+  // Water section rows 5-11
+  lgY(ctx,0,5,11,16,C.navy,C.darkblue);
+  // Wave pattern with sine variation
+  for(let ly=5;ly<=11;ly++) for(let lx=0;lx<16;lx++){
+    const w=Math.sin((lx*0.9)+(ly*0.6))>0.25;
+    lp(ctx,lx,ly,w?C.cyan:C.navy);
+  }
+  // Surface shimmer row 5
+  for(let lx=0;lx<16;lx++){
+    if(Math.sin(lx*1.1)>0.5){lp(ctx,lx,5,C.waterlit);sp(ctx,lx*P,5*P,P,2,C.white+'55');}
+  }
+  // Sub-surface caustic lines
+  for(let ly=7;ly<=9;ly++) for(let lx=0;lx<16;lx+=4)
+    sp(ctx,lx*P,ly*P+1,P*2,1,C.waterlit+'44');
+  // Ripple highlights
+  lp(ctx,3,7,C.offwhite); lp(ctx,9,8,C.offwhite); lp(ctx,14,6,C.waterlit);
+  // Underwater rocks casting shadow
+  sp(ctx,7*P,11*P,2*P,P,C.darkblue+'99');
+  allRock(ctx); return c;
+}
+
+function makeC7() {
+  const c=makeTile(),ctx=c.getContext('2d');
+  paintRock(ctx);
+  // Dense crystal forest — 7 needles
+  const needles=[
+    {x:2,top:5,h:8,col:C.crystalblue},{x:4,top:2,h:12,col:C.crystallt},
+    {x:6,top:6,h:7,col:C.crystalblue},{x:8,top:1,h:13,col:C.gemtip},
+    {x:10,top:4,h:9,col:C.crystallt},{x:12,top:7,h:7,col:C.crystalblue},
+    {x:14,top:3,h:9,col:C.crystallt},
+  ];
+  for(const n of needles) {
+    for(let ly=n.top;ly<n.top+n.h;ly++){
+      const w=ly===n.top?1:ly<n.top+3?2:1;
+      lr(ctx,n.x,ly,w,1,ly===n.top?C.gemtip:n.col);
+      sp(ctx,n.x*P,ly*P,1,P,C.offwhite+'55');
+    }
+    sp(ctx,n.x*P,(n.top+n.h-1)*P,P*2,3,n.col+'55');
+  }
+  // Global crystal glow
+  sp(ctx,0,0,T,T,C.crystalblue+'0C');
+  allRock(ctx); return c;
+}
+
+function makeC8() {
+  const c=makeTile(),ctx=c.getContext('2d');
+  paintRock(ctx);
+  // Coin — circle r=5 at (8,8)
+  const [cx,cy,r]=[8,8,5];
+  for(let ly=cy-r;ly<=cy+r;ly++) for(let lx=cx-r;lx<=cx+r;lx++){
+    const d=(lx-cx)**2+(ly-cy)**2;
+    if(d<=r*r) lp(ctx,lx,ly,d<(r-1)**2?C.goldark:C.gold);
+  }
+  // Rim highlight
+  for(let ly=cy-r;ly<=cy+r;ly++) for(let lx=cx-r;lx<=cx+r;lx++){
+    const d=(lx-cx)**2+(ly-cy)**2;
+    if(d>=(r-1.2)**2&&d<=r**2&&lx-cx<0) lp(ctx,lx,ly,C.coinrim);
+  }
+  // "C" glyph (3×5 pixel font) centred
+  [[0,1,1],[0,0,0],[0,0,0],[0,0,0],[0,1,1]].forEach((row,fy)=>row.forEach((v,fx)=>{ if(!v) lp(ctx,6+fx,6+fy,C.darkbrown); }));
+  // Sparkle top-left
+  lp(ctx,5,5,C.white); sp(ctx,5*P,5*P,P,P,C.white+'EE'); sp(ctx,5*P,5*P,2,2,C.white);
+  // Coin glow aura
+  sp(ctx,3*P,3*P,10*P,10*P,C.gold+'18');
+  allRock(ctx); return c;
+}
+
+function makeC9() {
+  const c=makeTile(),ctx=c.getContext('2d');
+  // Classic Mario brick
+  lr(ctx,0,0,16,16,C.brickgrout);
+  for(let row=0;row<4;row++){
+    const oy=1+row*4, off=(row%2)*4;
+    for(let b=0;b<4;b++){
+      const bx=(b*5+off)%16;
+      for(let by=0;by<3;by++) for(let bw=1;bw<=4;bw++){
+        const shade=by===0?C.brickhi:by===1?C.brickred:C.red;
+        lp(ctx,(bx+bw)%16,oy+by,shade);
+      }
+      // Highlight top-left corner
+      sp(ctx,((bx+1)%16)*P,oy*P,P,1,C.tan+'AA');
+      sp(ctx,((bx+1)%16)*P,oy*P,1,P,C.tan+'77');
+      // Shadow bottom-right
+      sp(ctx,((bx+4)%16)*P+P-1,(oy+2)*P,1,P,C.rootbrown+'99');
+      sp(ctx,((bx+1)%16)*P,(oy+2)*P+P-1,P*4,1,C.rootbrown+'77');
+    }
+  }
+  // Mortar crack micro-detail
+  [[2,4],[8,2],[12,6],[5,10],[14,14]].forEach(([lx,ly])=>sp(ctx,lx*P,ly*P,P*2,1,C.brickgrout+'88'));
+  allRock(ctx); return c;
+}
+
+function makeC10() {
+  const c=makeTile(),ctx=c.getContext('2d');
+  paintRock(ctx);
+  // Bioluminescent moss clusters
+  const patches=[
+    [1,5],[4,7],[7,4],[10,6],[13,8],[2,10],[6,9],[11,5],[0,8],[8,11],[3,6],[12,10],[5,13],[14,4],[9,14]
+  ];
+  for(const[lx,ly] of patches){
+    // Outer diffuse glow (3×3 logical area)
+    sp(ctx,(lx-1)*P,(ly-1)*P,3*P,3*P,C.mossdark+'44');
+    // Mid ring
+    sp(ctx,lx*P,ly*P,P,P,C.limegreen+'99');
+    // Bright core
+    lp(ctx,lx,ly,C.mosslit);
+    sp(ctx,lx*P+1,ly*P+1,P-2,P-2,C.white+'66');
+    // 4-direction halo pixels
+    [[-1,0],[1,0],[0,-1],[0,1]].forEach(([dx,dy])=>{
+      if(lx+dx>=0&&lx+dx<16&&ly+dy>=0&&ly+dy<16) lp(ctx,lx+dx,ly+dy,C.mossdark);
+    });
+  }
+  // Larger moss colony (3×2 cluster)
+  lr(ctx,6,7,2,2,C.mossdark); lp(ctx,7,7,C.limegreen); lp(ctx,6,8,C.mosslit);
+  sp(ctx,5*P,6*P,4*P,4*P,C.limegreen+'1A');
+  allRock(ctx); return c;
+}
+
+// ═══════════════════════════════════════════════════════════════════
+// SKY TILES S1–S5
+// ═══════════════════════════════════════════════════════════════════
+function makeS1() {
+  const c=makeTile(),ctx=c.getContext('2d');
+  paintSkyBase(ctx);
+  [[2,4,1],[9,2,0],[13,7,1],[5,11,0],[1,1,0],[14,13,1],[7,9,0],[11,5,0]].forEach(([x,y,b])=>star(ctx,x,y,b));
+  // 2×2 star cluster
+  lr(ctx,14,3,2,2,C.offwhite); lp(ctx,15,3,C.white); lp(ctx,14,4,C.offwhite); lp(ctx,15,4,C.white);
+  sp(ctx,14*P,3*P,2*P,2*P,C.white+'55');
+  allSky(ctx); return c;
+}
+
+function makeS2() {
+  const c=makeTile(),ctx=c.getContext('2d');
+  paintSkyBase(ctx);
+  [[1,3,0],[4,7,1],[7,2,0],[10,5,1],[13,1,0],[2,11,1],[6,9,0],[14,12,0],[11,14,1],[8,8,0],[0,6,0],[15,4,1]]
+    .forEach(([x,y,b])=>star(ctx,x,y,b));
+  // Twinkle halos on 2 brightest stars
+  [[4,7],[11,14]].forEach(([lx,ly])=>{
+    sp(ctx,lx*P+1,(ly-1)*P,P-2,P,C.offwhite+'99');
+    sp(ctx,lx*P+1,(ly+1)*P,P-2,P,C.offwhite+'99');
+    sp(ctx,(lx-1)*P,ly*P+1,P,P-2,C.offwhite+'99');
+    sp(ctx,(lx+1)*P,ly*P+1,P,P-2,C.offwhite+'99');
+    sp(ctx,lx*P+1,ly*P+1,P-2,P-2,C.white+'CC'); // core
+  });
+  allSky(ctx); return c;
+}
+
+function makeS3() {
+  const c=makeTile(),ctx=c.getContext('2d');
+  paintSkyBase(ctx);
+  // Crescent moon: outer disc filled, inner cutout
+  for(let ly=1;ly<=9;ly++) for(let lx=8;lx<=15;lx++)
+    if((lx-11)**2+(ly-5)**2<=18) lp(ctx,lx,ly,C.paleYellow);
+  for(let ly=1;ly<=9;ly++) for(let lx=10;lx<=15;lx++)
+    if((lx-13)**2+(ly-4)**2<=12) lp(ctx,lx,ly,C.deepnavy);
+  // Glow ring
+  for(let ly=0;ly<=10;ly++) for(let lx=7;lx<=15;lx++){
+    const inO=(lx-11)**2+(ly-5)**2<=20, inI=(lx-13)**2+(ly-4)**2<=10;
+    if(inO&&!inI&&!((lx-11)**2+(ly-5)**2<=16)) lp(ctx,lx,ly,C.moonglow);
+  }
+  // Crater details on crescent face (sub-pixel)
+  sp(ctx,9*P+1,3*P+2,3,3,C.moonglow+'66');
+  sp(ctx,9*P+2,6*P+1,2,2,C.moonglow+'44');
+  // Moon glow in sky
+  sp(ctx,8*P,1*P,8*P,10*P,C.paleYellow+'0A');
+  [[2,3,1],[5,13,0],[1,9,0],[7,14,1],[3,7,0]].forEach(([x,y,b])=>star(ctx,x,y,b));
+  allSky(ctx); return c;
+}
+
+function makeS4() {
+  const c=makeTile(),ctx=c.getContext('2d');
+  paintSkyBase(ctx);
+  // Bat silhouette — body, head, wings, ears
+  lr(ctx,7,7,3,2,C.black); lp(ctx,8,6,C.black);
+  lp(ctx,7,5,C.black); lp(ctx,9,5,C.black); // ears
+  // Wing spans
+  [[6,7],[5,6],[4,6],[3,5],[4,7],[5,7],[4,8],[5,8]].forEach(([x,y])=>lp(ctx,x,y,C.black));
+  [[10,7],[11,6],[12,6],[13,5],[11,7],[12,7],[11,8],[12,8]].forEach(([x,y])=>lp(ctx,x,y,C.black));
+  lr(ctx,4,8,3,1,C.black); lr(ctx,9,8,3,1,C.black);
+  // Glowing red eyes
+  lp(ctx,7,7,C.red); lp(ctx,9,7,C.red);
+  sp(ctx,7*P,7*P,P,P,C.red+'EE'); sp(ctx,9*P,7*P,P,P,C.red+'EE');
+  sp(ctx,7*P+1,7*P+1,2,2,C.white+'88'); sp(ctx,9*P+1,7*P+1,2,2,C.white+'88');
+  [[2,3,0],[13,11,0],[5,13,1],[1,6,0],[15,2,0],[0,14,0],[14,5,1]].forEach(([x,y,b])=>star(ctx,x,y,b));
+  allSky(ctx); return c;
+}
+
+function makeS5() {
+  const c=makeTile(),ctx=c.getContext('2d');
+  paintSkyBase(ctx);
+  // Fireflies with layered glow
+  [[5,9],[12,5]].forEach(([lx,ly])=>{
+    sp(ctx,(lx-2)*P,(ly-2)*P,5*P,5*P,C.limegreen+'1A'); // outer
+    sp(ctx,(lx-1)*P,(ly-1)*P,3*P,3*P,C.limegreen+'33'); // mid
+    lr(ctx,lx,ly,2,2,C.limegreen);
+    sp(ctx,lx*P+1,ly*P+1,P-2,P-2,C.white+'CC'); // bright core
+    [[-1,0],[2,0],[0,-1],[0,2]].forEach(([dx,dy])=>lp(ctx,lx+dx,ly+dy,C.mossdark));
+  });
+  // Distant tiny firefly
+  lp(ctx,2,4,C.limegreen); sp(ctx,2*P+1,4*P+1,P-2,P-2,C.limegreen+'AA');
+  [[8,2,1],[14,9,0],[3,13,0],[11,12,1],[6,6,0],[0,7,0],[15,14,1]].forEach(([x,y,b])=>star(ctx,x,y,b));
+  allSky(ctx); return c;
+}
+
+// ═══════════════════════════════════════════════════════════════════
+// TRANSITION TILE T1
+// ═══════════════════════════════════════════════════════════════════
+function makeT1() {
+  const c=makeTile(),ctx=c.getContext('2d');
+  // Top half: deep night to indigo
+  lgY(ctx,0,0,7,16,C.deepnavy,C.indigo);
+  // Nebula wisp
+  sp(ctx,4*P,P,8*P,3*P,C.navy+'22');
+  // Stars in sky portion
+  [[2,2,0],[9,1,1],[14,4,0],[6,3,0],[1,5,0]].forEach(([x,y,b])=>star(ctx,x,y,b));
+  // SKY_LOW boundary row 7
+  for(let i=0;i<16;i++) lp(ctx,i,7,EDGE.SKY_LOW[i]);
+  // Bottom half: cave ceiling with texture
+  lgY(ctx,0,8,15,16,C.charcoal,C.darkgrey);
+  [[3,9,C.darkgrey],[7,10,C.midgrey],[11,9,C.darkgrey],[1,12,C.midgrey],
+   [14,11,C.darkgrey],[5,13,C.midgrey],[9,14,C.darkgrey]].forEach(([x,y,col])=>lp(ctx,x,y,col));
+  // Ceiling crack
+  for(let lx=0;lx<16;lx++) if(lx%3!==0) sp(ctx,lx*P,9*P,P,1,C.darkgrey);
+  // Crystal nubs at ceiling edge
+  lp(ctx,4,9,C.crystalblue); lp(ctx,11,9,C.crystalblue);
+  sp(ctx,4*P+1,9*P+1,P-2,P-2,C.gemtip+'CC'); sp(ctx,11*P+1,9*P+1,P-2,P-2,C.gemtip+'CC');
+  applyTE(ctx,EDGE.SKY_HIGH); applyBE(ctx,EDGE.ROCK); applyLE(ctx,EDGE.ROCK); applyRE(ctx,EDGE.ROCK);
+  return c;
+}
+
+// ═══════════════════════════════════════════════════════════════════
+// TILE REGISTRY
+// ═══════════════════════════════════════════════════════════════════
+const TILE_DEFS = [
+  {id:'G1',name:'Grassy Dirt',      zone:'ground',fn:makeG1},
+  {id:'G2',name:'Mushroom',         zone:'ground',fn:makeG2},
+  {id:'G3',name:'Stone Ground',     zone:'ground',fn:makeG3},
+  {id:'G4',name:'Root Tangle',      zone:'ground',fn:makeG4},
+  {id:'G5',name:'Flower Ground',    zone:'ground',fn:makeG5},
+  {id:'C1',name:'Bare Rock',        zone:'cave',  fn:makeC1},
+  {id:'C2',name:'Stalactite',       zone:'cave',  fn:makeC2},
+  {id:'C3',name:'Stalagmite',       zone:'cave',  fn:makeC3},
+  {id:'C4',name:'Double Spike',     zone:'cave',  fn:makeC4},
+  {id:'C5',name:'Lava Pool',        zone:'cave',  fn:makeC5},
+  {id:'C6',name:'Underground River',zone:'cave',  fn:makeC6},
+  {id:'C7',name:'Crystal Wall',     zone:'cave',  fn:makeC7},
+  {id:'C8',name:'Coin Cache',       zone:'cave',  fn:makeC8},
+  {id:'C9',name:'Brick Cave',       zone:'cave',  fn:makeC9},
+  {id:'C10',name:'Glowing Moss',    zone:'cave',  fn:makeC10},
+  {id:'S1',name:'Deep Night Sky',   zone:'sky',   fn:makeS1},
+  {id:'S2',name:'Star Cluster',     zone:'sky',   fn:makeS2},
+  {id:'S3',name:'Moon',             zone:'sky',   fn:makeS3},
+  {id:'S4',name:'Bat',              zone:'sky',   fn:makeS4},
+  {id:'S5',name:'Firefly Night',    zone:'sky',   fn:makeS5},
+  {id:'T1',name:'Cave Ceiling',     zone:'trans', fn:makeT1},
+];
+
+const TILES = {};
+for(const def of TILE_DEFS) TILES[def.id] = def.fn();
+
+// ═══════════════════════════════════════════════════════════════════
+// GRID GENERATION
+// ═══════════════════════════════════════════════════════════════════
+const SKY_POOL   = ['S1','S1','S1','S2','S2','S3','S4','S5','S1','S2'];
+const CAVE_POOL  = ['C1','C1','C2','C3','C4','C5','C6','C7','C8','C9','C10','C1','C1','C2','C3'];
+const GROUND_POOL= ['G1','G1','G2','G3','G4','G5','G1','G1','G2','G4'];
+const rand = arr => arr[Math.floor(Math.random()*arr.length)];
+
+function generateGrid(cols,rows){
+  const grid=[], skyRows=Math.max(1,Math.floor(rows*0.30)), transRow=skyRows, groundRow=rows-1;
+  for(let r=0;r<rows;r++){
+    grid[r]=[];
+    for(let cl=0;cl<cols;cl++){
+      grid[r][cl] = r<skyRows?rand(SKY_POOL):r===transRow?'T1':r===groundRow?rand(GROUND_POOL):rand(CAVE_POOL);
+    }
+  }
+  return grid;
+}
+
+// ═══════════════════════════════════════════════════════════════════
+// RENDER ENGINE
+// Each tile is 64×64px; scale so grid fits in ~800×580 viewport area
+// ═══════════════════════════════════════════════════════════════════
+let grid=null, cols=8, rows=8, scale=1, showGrid=false;
+let scrollMode=false, scrollOffset=0, scrollRAF=null;
+let revealTimer=null, revealIndex=0, tileOrder=[];
+
+const mainCanvas  = document.getElementById('mainCanvas');
+const scrollCanvas= document.getElementById('scrollCanvas');
+const mainCtx     = mainCanvas.getContext('2d');
+const scrollCtx   = scrollCanvas.getContext('2d');
+const progressBar = document.getElementById('progressBar');
+const statusDot   = document.getElementById('statusDot');
+const statusText  = document.getElementById('statusText');
+const statsText   = document.getElementById('statsText');
+
+function computeScale(c,r){
+  const maxW=Math.min(window.innerWidth-40,800), maxH=580;
+  const sx=Math.floor(maxW/(c*T)), sy=Math.floor(maxH/(r*T));
+  return Math.max(1,Math.min(sx,sy,3));
+}
+
+function initCanvas(c,r){
+  scale=computeScale(c,r);
+  const W=c*T*scale, H=r*T*scale;
+  [mainCanvas,scrollCanvas].forEach(cv=>{
+    cv.width=W; cv.height=H; cv.style.width=W+'px'; cv.style.height=H+'px';
+  });
+}
+
+function renderTile(ctx,tid,col,row){
+  const tc=TILES[tid]; if(!tc)return;
+  ctx.drawImage(tc, col*T*scale, row*T*scale, T*scale, T*scale);
+}
+
+function drawGridLines(ctx){
+  ctx.strokeStyle='rgba(0,204,221,0.2)'; ctx.lineWidth=1;
+  for(let i=0;i<=cols;i++){ctx.beginPath();ctx.moveTo(i*T*scale,0);ctx.lineTo(i*T*scale,rows*T*scale);ctx.stroke();}
+  for(let i=0;i<=rows;i++){ctx.beginPath();ctx.moveTo(0,i*T*scale);ctx.lineTo(cols*T*scale,i*T*scale);ctx.stroke();}
+}
+
+function renderFull(ctx){
+  if(!grid)return;
+  ctx.clearRect(0,0,cols*T*scale,rows*T*scale);
+  for(let r=0;r<rows;r++) for(let cl=0;cl<cols;cl++) renderTile(ctx,grid[r][cl],cl,r);
+  if(showGrid) drawGridLines(ctx);
+}
+
+function startReveal(){
+  if(revealTimer)clearInterval(revealTimer);
+  const speed=parseInt(document.getElementById('speedSlider').value);
+  tileOrder=[];
+  for(let cl=cols-1;cl>=0;cl--) tileOrder.push([rows-1,cl]);        // bottom row R→L
+  for(let r=rows-2;r>=0;r--) for(let cl=0;cl<cols;cl++) tileOrder.push([r,cl]); // up, L→R
+  revealIndex=0;
+  mainCtx.clearRect(0,0,mainCanvas.width,mainCanvas.height);
+  statusDot.classList.add('active');
+  revealTimer=setInterval(()=>{
+    const tpf=Math.max(1,Math.ceil(speed/2));
+    for(let i=0;i<tpf&&revealIndex<tileOrder.length;i++,revealIndex++){
+      const[r,cl]=tileOrder[revealIndex]; renderTile(mainCtx,grid[r][cl],cl,r);
+    }
+    if(showGrid)drawGridLines(mainCtx);
+    const pct=(revealIndex/tileOrder.length*100).toFixed(0);
+    progressBar.style.width=pct+'%';
+    statusText.textContent=`Generating… ${pct}%`;
+    statsText.textContent=`${revealIndex}/${tileOrder.length} tiles · 64px`;
+    if(revealIndex>=tileOrder.length){
+      clearInterval(revealTimer); revealTimer=null;
+      progressBar.style.width='100%';
+      statusText.textContent=`Complete — ${cols}×${rows} · HD 64px tiles`;
+      statusDot.classList.remove('active');
+      setTimeout(()=>progressBar.style.width='0%',1200);
+    }
+  }, Math.round(280/speed));
+}
+
+function startScroll(){
+  mainCanvas.style.display='none'; scrollCanvas.style.display='block';
+  scrollOffset=0;
+  const TW=cols*T*scale;
+  (function loop(){
+    const spd=parseInt(document.getElementById('scrollSpeed').value);
+    scrollOffset=(scrollOffset+spd*0.8)%TW;
+    scrollCtx.clearRect(0,0,TW,rows*T*scale);
+    if(grid) for(let r=0;r<rows;r++) for(let cl=0;cl<cols;cl++){
+      const sx=((cl*T*scale-scrollOffset)%TW+TW)%TW;
+      scrollCtx.drawImage(TILES[grid[r][cl]],sx,r*T*scale,T*scale,T*scale);
+    }
+    if(showGrid)drawGridLines(scrollCtx);
+    scrollRAF=requestAnimationFrame(loop);
+  })();
+}
+
+function stopScroll(){
+  if(scrollRAF){cancelAnimationFrame(scrollRAF);scrollRAF=null;}
+  mainCanvas.style.display='block'; scrollCanvas.style.display='none';
+}
+
+function buildLegend(){
+  const lg=document.getElementById('legendGrid'); lg.innerHTML='';
+  for(const def of TILE_DEFS){
+    const item=document.createElement('div'); item.className='legend-item';
+    const img=document.createElement('canvas'); img.className='legend-swatch';
+    img.width=T; img.height=T; img.getContext('2d').drawImage(TILES[def.id],0,0);
+    const lbl=document.createElement('span'); lbl.textContent=def.id+' '+def.name;
+    item.append(img,lbl); lg.appendChild(item);
+  }
+}
+
+// ─── UI WIRING ────────────────────────────────────────────────────
+document.getElementById('speedSlider').addEventListener('input',e=>document.getElementById('speedVal').textContent=e.target.value);
+document.getElementById('scrollSpeed').addEventListener('input',e=>document.getElementById('scrollVal').textContent=e.target.value);
+
+document.getElementById('genBtn').addEventListener('click',()=>{
+  if(scrollMode){stopScroll();scrollMode=false;document.getElementById('scrollBtn').classList.remove('active');document.getElementById('scrollBtn').textContent='▶ SCROLL';}
+  if(revealTimer)clearInterval(revealTimer);
+  cols=rows=parseInt(document.getElementById('gridSel').value);
+  initCanvas(cols,rows); grid=generateGrid(cols,rows); startReveal();
+});
+
+document.getElementById('scrollBtn').addEventListener('click',()=>{
+  if(!grid)return;
+  if(scrollMode){
+    stopScroll();scrollMode=false;
+    document.getElementById('scrollBtn').classList.remove('active');document.getElementById('scrollBtn').textContent='▶ SCROLL';
+    renderFull(mainCtx);
+  } else {
+    scrollMode=true;document.getElementById('scrollBtn').classList.add('active');document.getElementById('scrollBtn').textContent='⏹ STOP';
+    startScroll();
+  }
+});
+
+document.getElementById('gridBtn').addEventListener('click',()=>{
+  showGrid=!showGrid; document.getElementById('gridBtn').classList.toggle('active',showGrid);
+  if(!scrollMode&&grid)renderFull(mainCtx);
+});
+
+// ─── INIT ─────────────────────────────────────────────────────────
+buildLegend();
+cols=rows=8; initCanvas(cols,rows); grid=generateGrid(cols,rows); startReveal();
+</script>
+</body>
+</html>
